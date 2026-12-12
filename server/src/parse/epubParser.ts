@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import JSZip from 'jszip'
@@ -22,7 +23,13 @@ export type ParseEvent =
 type ParseOpts = { filePath: string; onEvent: (event: ParseEvent) => void }
 
 function slugify(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80)
+  const slug = text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 80)
+
+  return slug || createHash('sha256').update(text).digest('hex').slice(0, 16)
 }
 
 function resolveHref(base: string, href: string): string {
