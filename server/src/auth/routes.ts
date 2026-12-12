@@ -4,7 +4,8 @@ import {
   getOAuthProviders,
   type OAuthLoginCallbacks,
 } from '@mariozechner/pi-ai/oauth'
-import { completeSimple, getModel, getModels, type Api, type Model } from '@mariozechner/pi-ai'
+import { completeSimple } from '@mariozechner/pi-ai'
+import { listModels, resolveModel } from './models.js'
 import * as storage from './storage.js'
 
 function log(msg: string, ...args: unknown[]): void {
@@ -36,10 +37,22 @@ authRouter.get('/status', async (_req: Request, res: Response) => {
 })
 
 // GET /models/:providerId — list models for a provider
-authRouter.get('/models/:providerId', (_req: Request, res: Response) => {
+authRouter.get('/models/:providerId', async (_req: Request, res: Response) => {
   const providerId = param(_req, 'providerId')
   log('GET /models/%s', providerId)
-  const models = getModels(providerId as Parameters<typeof getModels>[0])
+  let models
+  try {
+    const apiKey = providerId === 'openai-codex' ? await storage.getApiKey(providerId) : undefined
+    if (apiKey === null) {
+      res.status(401).json({ error: 'Not authenticated' })
+      return
+    }
+    models = await listModels(providerId, apiKey)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Could not load models'
+    res.status(502).json({ error: message })
+    return
+  }
   const result = models.map((m) => ({
     id: m.id,
     name: m.name,
@@ -166,10 +179,7 @@ authRouter.post('/test-model', async (req: Request, res: Response) => {
   }
 
   try {
-    const model = getModel(
-      providerId as Parameters<typeof getModel>[0],
-      modelId as never,
-    ) as Model<Api>
+    const model = await resolveModel(providerId, modelId, apiKey)
     if (!model) {
       res.status(404).json({ error: 'Model not found' })
       return
@@ -190,6 +200,10 @@ authRouter.post('/test-model', async (req: Request, res: Response) => {
       },
       { maxTokens: 100, apiKey },
     )
+
+    if (response.stopReason === 'error' || response.stopReason === 'aborted') {
+      throw new Error(response.errorMessage || 'Model test failed')
+    }
 
     const text = response.content
       .filter((c) => c.type === 'text')

@@ -1,5 +1,5 @@
 import { Router, type Request, type Response, type Router as RouterType } from 'express'
-import { getModel, type Api, type Model } from '@mariozechner/pi-ai'
+import { resolveModel } from '../auth/models.js'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import * as storage from '../auth/storage.js'
@@ -119,11 +119,16 @@ chatRouter.post(
       return
     }
 
-    let model: Model<Api>
+    let model
     try {
-      model = getModel(provider as Parameters<typeof getModel>[0], modelId as never) as Model<Api>
-    } catch {
-      res.status(400).json({ error: 'Model not found' })
+      model = await resolveModel(provider, modelId, apiKey)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not load models'
+      res.status(502).json({ error: message })
+      return
+    }
+    if (!model) {
+      res.status(400).json({ error: 'Model unavailable. Refresh and select a model from the list.' })
       return
     }
 

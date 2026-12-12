@@ -38,9 +38,8 @@ export function AiTab({
 
   const [providerId] = useState(() => localStorage.getItem('readingisfun:provider') ?? '')
   const [models, setModels] = useState<ProviderModel[]>([])
-  const [selectedModel, setSelectedModel] = useState(
-    () => localStorage.getItem('readingisfun:model') ?? '',
-  )
+  const [modelError, setModelError] = useState('')
+  const [selectedModel, setSelectedModel] = useState('')
   const [webSearch, setWebSearch] = useState(false)
   const webSearchAvailable = import.meta.env.VITE_WEB_SEARCH === 'true'
 
@@ -61,16 +60,21 @@ export function AiTab({
     if (!providerId) return
     const ac = new AbortController()
     fetch(`/api/auth/models/${providerId}`, { signal: ac.signal })
-      .then((r) => r.json())
-      .then((d: { models: ProviderModel[] }) => {
-        setModels(d.models)
-        if (d.models.length > 0 && !localStorage.getItem('readingisfun:model')) {
-          const first = d.models[0].id
-          setSelectedModel(first)
-          localStorage.setItem('readingisfun:model', first)
+      .then(async (response) => {
+        const data = (await response.json()) as { models: ProviderModel[]; error?: string }
+        if (!response.ok) throw new Error(data.error ?? 'Could not load models')
+        if (data.models.length === 0) throw new Error('No models are available for this account')
+        setModels(data.models)
+        const saved = localStorage.getItem('readingisfun:model')
+        const model = data.models.find((entry) => entry.id === saved) ?? data.models[0]
+        setSelectedModel(model.id)
+        localStorage.setItem('readingisfun:model', model.id)
+      })
+      .catch((error: unknown) => {
+        if (!ac.signal.aborted) {
+          setModelError(error instanceof Error ? error.message : 'Could not load models')
         }
       })
-      .catch(() => {})
     return () => ac.abort()
   }, [providerId])
 
@@ -135,6 +139,7 @@ export function AiTab({
   if (!activeSessionId) {
     return (
       <div className={styles.chatEmpty}>
+        {modelError && <span role="alert">{modelError}</span>}
         {sessions.length > 0 && (
           <div className={styles.chatSessionList}>
             {sessions.map((s) => (
@@ -196,6 +201,7 @@ export function AiTab({
       </div>
 
       <div className={styles.chatInputWrap}>
+        {modelError && <span role="alert">{modelError}</span>}
         <div className={styles.chatInputBar}>
           <div className={styles.chatModelPickerWrap} ref={pickerRef}>
             <button

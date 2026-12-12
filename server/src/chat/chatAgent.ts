@@ -17,7 +17,7 @@ export type ChatSSEEvent =
   | { type: 'error'; message: string }
   | { type: 'done' }
 
-type CachedAgent = { agent: Agent; lastUsed: number; webSearch: boolean }
+type CachedAgent = { agent: Agent; apiKey: string; lastUsed: number; webSearch: boolean }
 const agentCache = new Map<string, CachedAgent>()
 
 // Evict idle agents every 5 minutes
@@ -69,14 +69,21 @@ function getOrCreateAgent(
   webSearch: boolean,
 ): Agent {
   const cached = agentCache.get(sessionId)
-  if (cached && cached.webSearch === webSearch) {
+  if (
+    cached &&
+    cached.webSearch === webSearch &&
+    cached.apiKey === apiKey &&
+    cached.agent.state.model.provider === model.provider &&
+    cached.agent.state.model.id === model.id &&
+    cached.agent.state.systemPrompt === systemPrompt
+  ) {
     log('cache hit for session %s', sessionId)
     cached.lastUsed = Date.now()
     return cached.agent
   }
   let hydrateMessages = messages
   if (cached) {
-    log('webSearch changed for session %s, recreating agent', sessionId)
+    log('settings changed for session %s, recreating agent', sessionId)
     hydrateMessages = cached.agent.state.messages as AgentMessage[]
     agentCache.delete(sessionId)
   }
@@ -105,7 +112,7 @@ function getOrCreateAgent(
     agent.replaceMessages(hydrateMessages as AgentMessage[])
   }
 
-  agentCache.set(sessionId, { agent, lastUsed: Date.now(), webSearch })
+  agentCache.set(sessionId, { agent, apiKey, lastUsed: Date.now(), webSearch })
   return agent
 }
 
@@ -165,15 +172,23 @@ export async function sendChatMessage(opts: {
           const ae = event.assistantMessageEvent
           if (ae.type === 'text_delta') {
             onEvent({ type: 'token', text: ae.delta })
-          } else if (ae.type === 'done') {
-            const u = ae.message.usage
-            log('usage: in=%d out=%d total=%d', u.input, u.output, u.totalTokens)
-            onEvent({ type: 'usage', input: u.input, output: u.output, total: u.totalTokens })
           }
           break
         }
-        default:
-          log('unhandled event type: %s', event.type)
+        case 'turn_end': {
+          if (event.message.role !== 'assistant') break
+          const { stopReason, usage } = event.message
+          if (stopReason !== 'error' && stopReason !== 'aborted') {
+            log('usage: in=%d out=%d total=%d', usage.input, usage.output, usage.totalTokens)
+            onEvent({
+              type: 'usage',
+              input: usage.input,
+              output: usage.output,
+              total: usage.totalTokens,
+            })
+          }
+          break
+        }
       }
     })
 
@@ -184,6 +199,9 @@ export async function sendChatMessage(opts: {
       eventCount,
       agent.state.messages.length,
     )
+    if (agent.state.error) {
+      throw new Error(agent.state.error)
+    }
     onEvent({ type: 'done' })
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Chat agent failed'
