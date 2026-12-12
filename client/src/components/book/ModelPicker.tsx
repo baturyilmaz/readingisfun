@@ -11,22 +11,31 @@ export function ModelPicker({
   onCancel: () => void
 }) {
   const [models, setModels] = useState<ProviderModel[] | null>(null)
+  const [error, setError] = useState('')
   const providerId = useMemo(() => localStorage.getItem('readingisfun:provider') ?? '', [])
 
   useEffect(() => {
     if (!providerId) return
     const ac = new AbortController()
     fetch(`/api/auth/models/${providerId}`, { signal: ac.signal })
-      .then((r) => r.json())
-      .then((data: { models: ProviderModel[] }) => setModels(data.models))
-      .catch(() => {})
+      .then(async (response) => {
+        const data = (await response.json()) as { models: ProviderModel[]; error?: string }
+        if (!response.ok) throw new Error(data.error ?? 'Could not load models')
+        if (data.models.length === 0) throw new Error('No models are available for this account')
+        setModels(data.models)
+      })
+      .catch((error: unknown) => {
+        if (!ac.signal.aborted) {
+          setError(error instanceof Error ? error.message : 'Could not load models')
+        }
+      })
     return () => ac.abort()
   }, [providerId])
 
   if (!models) {
     return (
       <div className={styles.modelPicker}>
-        <Loader size="xs" color="var(--accent)" />
+        {error ? <span role="alert">{error}</span> : <Loader size="xs" color="var(--accent)" />}
       </div>
     )
   }

@@ -105,10 +105,16 @@ export function useChat(bookId: string, chapterNumber: number | null) {
           body: JSON.stringify({ content, provider, model, chapterNumber, webSearch }),
         })
 
+        if (!res.ok) {
+          const data = (await res.json().catch(() => null)) as { error?: string } | null
+          throw new Error(data?.error ?? `Chat request failed (HTTP ${res.status})`)
+        }
+
         const reader = res.body?.getReader()
-        if (!reader) return
+        if (!reader) throw new Error('Chat response is missing')
         const decoder = new TextDecoder()
         let buffer = ''
+        let eventType = ''
 
         while (true) {
           const { done, value } = await reader.read()
@@ -118,7 +124,6 @@ export function useChat(bookId: string, chapterNumber: number | null) {
           const lines = buffer.split('\n')
           buffer = lines.pop() ?? ''
 
-          let eventType = ''
           for (const line of lines) {
             if (line.startsWith('event: ')) {
               eventType = line.slice(7)
@@ -147,8 +152,9 @@ export function useChat(bookId: string, chapterNumber: number | null) {
             }
           }
         }
-      } catch {
-        /* network error */
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Chat failed'
+        setMessages((prev) => [...prev, { role: 'assistant', text: `Error: ${message}` }])
       } finally {
         setStreaming(false)
         if (chapterNumber) {
