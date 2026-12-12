@@ -22,7 +22,7 @@ export type ParseEvent =
 
 type ParseOpts = { filePath: string; onEvent: (event: ParseEvent) => void }
 
-function slugify(text: string): string {
+export function slugify(text: string): string {
   const slug = text
     .normalize('NFC')
     .toLowerCase()
