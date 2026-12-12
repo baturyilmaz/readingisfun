@@ -24,10 +24,12 @@ type ParseOpts = { filePath: string; onEvent: (event: ParseEvent) => void }
 
 function slugify(text: string): string {
   const slug = text
+    .normalize('NFC')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, '-')
     .slice(0, 80)
+    // Trim separators and any partial surrogate left by slicing.
+    .replace(/^-+|[^\p{L}\p{N}\p{M}]+$/gu, '')
 
   return slug || createHash('sha256').update(text).digest('hex').slice(0, 16)
 }
